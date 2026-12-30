@@ -26,7 +26,9 @@ final class SoundPanelController {
         self.model = model
         self.statusItem = statusItem
         installMonitors()
-        dockExposeMonitor.onEnterOverlay = { [weak self] in self?.hide() }
+        // Exposé / Show Desktop: system menus are removed immediately rather than
+        // fading, because the overview animation already covers the transition.
+        dockExposeMonitor.onEnterOverlay = { [weak self] in self?.hideImmediately() }
         _ = dockExposeMonitor.startIfPossible()
     }
 
@@ -232,7 +234,6 @@ final class SoundPanelController {
             guard let self, self.hideGeneration == generation else { return }
             self.isHiding = false
             panel.orderOut(nil)
-            panel.alphaValue = 1
             self.scheduleRelease()
         })
     }
@@ -241,7 +242,8 @@ final class SoundPanelController {
         hideGeneration &+= 1
         isHiding = false
         releaseWork?.cancel()
-        panel?.orderOut(nil)
-        panel?.alphaValue = 1
+        guard let panel, panel.isVisible else { return }
+        panel.orderOut(nil)
+        scheduleRelease()
     }
 }
