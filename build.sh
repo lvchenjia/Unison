@@ -1,0 +1,33 @@
+#!/bin/zsh
+set -euo pipefail
+cd "$(dirname "$0")"
+
+APP="build/MultiVol.app"
+rm -rf build
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+
+swiftc -O -swift-version 5 -target arm64-apple-macos13.0 \
+  Sources/AudioControl.swift \
+  Sources/LaunchAtLogin.swift \
+  Sources/VolumeKeyTap.swift \
+  Sources/VolumeModel.swift \
+  Sources/Components.swift \
+  Sources/HUD.swift \
+  Sources/PopoverView.swift \
+  Sources/SettingsView.swift \
+  Sources/MenuPanel.swift \
+  Sources/AppDelegate.swift \
+  Sources/main.swift \
+  -o "$APP/Contents/MacOS/MultiVol"
+
+cp Info.plist "$APP/Contents/Info.plist"
+cp Sources/Assets/*.png "$APP/Contents/Resources/"
+
+# Speaker glyphs used by the system volume HUD (OSDUIHelper's own PDF assets).
+OSD_RES="/System/Library/CoreServices/OSDUIHelper.app/Contents/Resources"
+cp "$OSD_RES/Volume.pdf" "$APP/Contents/Resources/Volume.pdf"
+cp "$OSD_RES/Mute.pdf" "$APP/Contents/Resources/Mute.pdf"
+
+codesign --force --sign - --identifier local.multivol "$APP"
+
+echo "Built $APP"
