@@ -18,6 +18,8 @@ final class SoundPanelController {
     private var globalClickMonitor: Any?
     private var localClickMonitor: Any?
     private var resignObserver: NSObjectProtocol?
+    private var distributedObservers: [NSObjectProtocol] = []
+    private var workspaceObservers: [NSObjectProtocol] = []
 
     private static let releaseDelay: TimeInterval = 15
 
@@ -25,6 +27,7 @@ final class SoundPanelController {
         self.model = model
         self.statusItem = statusItem
         installMonitors()
+        installSystemObservers()
     }
 
     deinit {
@@ -33,6 +36,8 @@ final class SoundPanelController {
         if let globalClickMonitor { NSEvent.removeMonitor(globalClickMonitor) }
         if let localClickMonitor { NSEvent.removeMonitor(localClickMonitor) }
         if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
+        for observer in distributedObservers { DistributedNotificationCenter.default().removeObserver(observer) }
+        for observer in workspaceObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         panel?.orderOut(nil)
     }
 
@@ -67,6 +72,32 @@ final class SoundPanelController {
                                                                queue: .main) { [weak self] _ in
             self?.hide()
         }
+    }
+
+    /// Dock / Mission Control notifications. The panel is stationary so it is not
+    /// moved by Exposé, but system popovers close as soon as Show Desktop,
+    /// Mission Control or App Exposé begins.
+    private func installSystemObservers() {
+        let names = [
+            "com.apple.showdesktop.awake",
+            "com.apple.showdesktop.set",
+            "com.apple.expose.awake",
+            "com.apple.expose.front.awake",
+        ]
+        for name in names {
+            let observer = DistributedNotificationCenter.default().addObserver(
+                forName: Notification.Name(name), object: nil, queue: .main
+            ) { [weak self] _ in
+                self?.hide()
+            }
+            distributedObservers.append(observer)
+        }
+        let spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.hide()
+        }
+        workspaceObservers.append(spaceObserver)
     }
 
     // MARK: - Panel lifecycle
@@ -222,7 +253,6 @@ final class SoundPanelController {
             guard let self, self.hideGeneration == generation else { return }
             self.isHiding = false
             panel.orderOut(nil)
-            panel.alphaValue = 1
             self.scheduleRelease()
         })
     }
@@ -232,6 +262,5 @@ final class SoundPanelController {
         isHiding = false
         releaseWork?.cancel()
         panel?.orderOut(nil)
-        panel?.alphaValue = 1
     }
 }
