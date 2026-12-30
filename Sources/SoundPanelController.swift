@@ -18,6 +18,7 @@ final class SoundPanelController {
     private var globalClickMonitor: Any?
     private var localClickMonitor: Any?
     private var resignObserver: NSObjectProtocol?
+    private let dockExposeMonitor = DockExposeMonitor()
 
     private static let releaseDelay: TimeInterval = 15
 
@@ -25,6 +26,8 @@ final class SoundPanelController {
         self.model = model
         self.statusItem = statusItem
         installMonitors()
+        dockExposeMonitor.onEnterOverlay = { [weak self] in self?.hide() }
+        _ = dockExposeMonitor.startIfPossible()
     }
 
     deinit {
@@ -38,6 +41,12 @@ final class SoundPanelController {
 
     var isVisible: Bool {
         panel?.isVisible ?? false
+    }
+
+    /// Called when Accessibility trust becomes available; Dock AX notifications
+    /// can only be subscribed after that.
+    func accessibilityChanged(trusted: Bool) {
+        if trusted { _ = dockExposeMonitor.startIfPossible() }
     }
 
     // MARK: - Monitors
@@ -174,6 +183,7 @@ final class SoundPanelController {
     }
 
     func show() {
+        _ = dockExposeMonitor.startIfPossible()
         ensurePanel()
         guard let panel, let content else { return }
         releaseWork?.cancel()

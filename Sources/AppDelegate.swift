@@ -227,6 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             keyTap.stop()
         }
         model.updatePermission(trusted: trusted, tapRunning: keyTap.isRunning)
+        if trusted { panelController?.accessibilityChanged(trusted: true) }
         syncPermissionTimer(trusted: trusted)
     }
 

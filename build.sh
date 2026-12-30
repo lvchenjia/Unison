@@ -18,6 +18,7 @@ swiftc -O -swift-version 5 -target arm64-apple-macos13.0 \
   Sources/HUD.swift \
   Sources/SoundPanelLayout.swift \
   Sources/SoundPanelView.swift \
+  Sources/DockExposeMonitor.swift \
   Sources/SoundPanelController.swift \
   Sources/SettingsView.swift \
   Sources/SettingsWindowController.swift \
