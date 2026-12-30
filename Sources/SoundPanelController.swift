@@ -11,6 +11,8 @@ final class SoundPanelController {
     private var effect: NSVisualEffectView?
     private var content: SoundPanelView?
     private var releaseWork: DispatchWorkItem?
+    private var hideGeneration = 0
+    private var isHiding = false
 
     private var localKeyMonitor: Any?
     private var globalClickMonitor: Any?
@@ -175,6 +177,8 @@ final class SoundPanelController {
         ensurePanel()
         guard let panel, let content else { return }
         releaseWork?.cancel()
+        hideGeneration &+= 1
+        isHiding = false
         content.update(from: model)
 
         let target = NSSize(width: content.layout.width, height: content.layout.height)
@@ -187,24 +191,47 @@ final class SoundPanelController {
         }
 
         position()
-        panel.alphaValue = 0
         NSApp.activate(ignoringOtherApps: true)
+        if panel.isVisible {
+            // Re-shown while the fade-out is still in flight: cancel it without blinking.
+            panel.alphaValue = 1
+            panel.makeKey()
+            return
+        }
+        panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(nil)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.12
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             panel.animator().alphaValue = 1
         }
     }
 
     func hide() {
-        guard let panel, panel.isVisible else { return }
-        panel.orderOut(nil)
-        scheduleRelease()
+        guard let panel, panel.isVisible, !isHiding else { return }
+        isHiding = true
+        hideGeneration &+= 1
+        let generation = hideGeneration
+        releaseWork?.cancel()
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.16
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            panel.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            guard let self, self.hideGeneration == generation else { return }
+            self.isHiding = false
+            panel.orderOut(nil)
+            panel.alphaValue = 1
+            self.scheduleRelease()
+        })
     }
 
     func hideImmediately() {
+        hideGeneration &+= 1
+        isHiding = false
         releaseWork?.cancel()
         panel?.orderOut(nil)
+        panel?.alphaValue = 1
     }
 }

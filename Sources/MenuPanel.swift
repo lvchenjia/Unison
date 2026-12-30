@@ -14,7 +14,7 @@ final class MenuPanel: NSPanel {
         isFloatingPanel = true
         level = .popUpMenu
         collectionBehavior = [.transient, .ignoresCycle]
-        hidesOnDeactivate = true
+        hidesOnDeactivate = false
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
