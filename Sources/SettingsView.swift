@@ -1,20 +1,48 @@
 import AppKit
 
+// MARK: - Palette matching the previous SwiftUI grouped Form
+
+private enum SettingsPalette {
+    static func gray(_ value: CGFloat) -> NSColor {
+        NSColor(srgbRed: value / 255, green: value / 255, blue: value / 255, alpha: 1)
+    }
+    static func background(dark: Bool) -> NSColor { gray(dark ? 40 : 246) }
+    static func groupFill(dark: Bool) -> NSColor { gray(dark ? 43 : 242) }
+    static func groupBorder(dark: Bool) -> NSColor { gray(dark ? 72 : 230) }
+    static func separator(dark: Bool) -> NSColor { gray(dark ? 53 : 231) }
+}
+
+private func isDarkAppearance(_ view: NSView) -> Bool {
+    view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+}
+
 private final class FlippedDocumentView: NSView {
     override var isFlipped: Bool { true }
 }
 
 private final class GroupBoxView: NSView {
     override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false }
 
     override func draw(_ dirtyRect: NSRect) {
+        let dark = isDarkAppearance(self)
         let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let path = NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10)
-        NSColor.controlBackgroundColor.setFill()
+        let path = NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6)
+        SettingsPalette.groupFill(dark: dark).setFill()
         path.fill()
-        NSColor.separatorColor.withAlphaComponent(0.5).setStroke()
+        SettingsPalette.groupBorder(dark: dark).setStroke()
         path.lineWidth = 1
         path.stroke()
+    }
+}
+
+private final class RowSeparatorView: NSView {
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        SettingsPalette.separator(dark: isDarkAppearance(self)).setFill()
+        bounds.fill()
     }
 }
 
@@ -42,7 +70,7 @@ final class SettingsView: NSView {
 
     init(model: VolumeModel) {
         self.model = model
-        super.init(frame: NSRect(x: 0, y: 0, width: 420, height: 600))
+        super.init(frame: NSRect(x: 0, y: 0, width: 420, height: 640))
         autoresizingMask = [.width, .height]
 
         scrollView.frame = bounds
@@ -65,20 +93,35 @@ final class SettingsView: NSView {
 
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 14
+        stack.spacing = 30
         stack.translatesAutoresizingMaskIntoConstraints = false
         documentView.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: documentView.leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: documentView.trailingAnchor, constant: -16),
-            stack.topAnchor.constraint(equalTo: documentView.topAnchor, constant: 16),
-            stack.bottomAnchor.constraint(equalTo: documentView.bottomAnchor, constant: -16),
+            stack.leadingAnchor.constraint(equalTo: documentView.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: documentView.trailingAnchor, constant: -20),
+            stack.topAnchor.constraint(equalTo: documentView.topAnchor, constant: 20),
+            stack.bottomAnchor.constraint(equalTo: documentView.bottomAnchor, constant: -20),
         ])
 
         refresh()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        SettingsPalette.background(dark: isDarkAppearance(self)).setFill()
+        bounds.fill()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    var preferredHeight: CGFloat {
+        layoutSubtreeIfNeeded()
+        return ceil(stack.fittingSize.height + 40)
+    }
 
     private func currentStructure() -> Structure {
         Structure(permissionWarning: model.volumeKeysEnabled && !model.keyTapRunning,
@@ -126,7 +169,7 @@ final class SettingsView: NSView {
         addSection(title: "设备平衡", rows: balanceRows())
         addSection(title: "设备", rows: deviceRows())
         if let error = model.lastError {
-            addSection(title: nil, rows: [caption(error, color: .systemRed)])
+            addSection(title: nil, rows: [makeCaptionRow(error, color: .systemRed)])
         }
         layoutSubtreeIfNeeded()
     }
@@ -135,12 +178,21 @@ final class SettingsView: NSView {
         let section = NSStackView()
         section.orientation = .vertical
         section.alignment = .leading
-        section.spacing = 6
+        section.spacing = 10
         section.translatesAutoresizingMaskIntoConstraints = false
 
         if let title {
-            let header = makeLabel(title, font: .systemFont(ofSize: 11, weight: .medium), color: .secondaryLabelColor)
-            section.addArrangedSubview(header)
+            let headerRow = NSView()
+            headerRow.translatesAutoresizingMaskIntoConstraints = false
+            let label = makeLabel(title, font: .systemFont(ofSize: 13, weight: .semibold), color: .labelColor)
+            headerRow.addSubview(label)
+            NSLayoutConstraint.activate([
+                headerRow.heightAnchor.constraint(equalToConstant: 16),
+                label.leadingAnchor.constraint(equalTo: headerRow.leadingAnchor, constant: 10),
+                label.centerYAnchor.constraint(equalTo: headerRow.centerYAnchor),
+            ])
+            section.addArrangedSubview(headerRow)
+            headerRow.widthAnchor.constraint(equalTo: section.widthAnchor).isActive = true
         }
 
         let box = GroupBoxView()
@@ -150,19 +202,26 @@ final class SettingsView: NSView {
         let inner = NSStackView()
         inner.orientation = .vertical
         inner.alignment = .leading
-        inner.spacing = 10
+        inner.spacing = 0
         inner.translatesAutoresizingMaskIntoConstraints = false
         box.addSubview(inner)
 
         NSLayoutConstraint.activate([
             box.widthAnchor.constraint(equalTo: section.widthAnchor),
-            inner.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 14),
-            inner.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -14),
-            inner.topAnchor.constraint(equalTo: box.topAnchor, constant: 12),
-            inner.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -12),
+            inner.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 10),
+            inner.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -10),
+            inner.topAnchor.constraint(equalTo: box.topAnchor),
+            inner.bottomAnchor.constraint(equalTo: box.bottomAnchor),
         ])
 
-        for row in rows {
+        for (index, row) in rows.enumerated() {
+            if index > 0 {
+                let separator = RowSeparatorView()
+                separator.translatesAutoresizingMaskIntoConstraints = false
+                inner.addArrangedSubview(separator)
+                separator.widthAnchor.constraint(equalTo: inner.widthAnchor).isActive = true
+                separator.heightAnchor.constraint(equalToConstant: 1).isActive = true
+            }
             inner.addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: inner.widthAnchor).isActive = true
         }
@@ -171,7 +230,7 @@ final class SettingsView: NSView {
         section.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
     }
 
-    // MARK: Rows
+    // MARK: - Rows
 
     private func keyRows() -> [NSView] {
         var rows: [NSView] = []
@@ -180,18 +239,17 @@ final class SettingsView: NSView {
                                                 action: #selector(keyToggleChanged(_:)))
         keyToggle = toggle
         rows.append(toggleRow)
-
         if model.volumeKeysEnabled && !model.keyTapRunning {
             rows.append(makePermissionWarningRow())
         }
-
-        rows.append(caption("音量键 · 静音键，按住 ⇧⌥ 可用更小的步进微调。"))
+        rows.append(makeCaptionRow("音量键 · 静音键，按住 ⇧⌥ 可用更小的步进微调。", color: .secondaryLabelColor))
         return rows
     }
 
     private func makePermissionWarningRow() -> NSView {
         let row = NSView()
         row.translatesAutoresizingMaskIntoConstraints = false
+        row.heightAnchor.constraint(equalToConstant: 40).isActive = true
 
         let icon = NSImageView()
         icon.translatesAutoresizingMaskIntoConstraints = false
@@ -202,32 +260,28 @@ final class SettingsView: NSView {
         }
         row.addSubview(icon)
 
-        let label = makeLabel("需要“辅助功能”权限才能接管音量键。", font: .systemFont(ofSize: 12), color: .labelColor, wrapping: true)
-        label.preferredMaxLayoutWidth = 268
+        let label = makeLabel("需要“辅助功能”权限才能接管音量键。",
+                              font: .systemFont(ofSize: 13),
+                              color: .secondaryLabelColor,
+                              wrapping: true)
+        label.preferredMaxLayoutWidth = 240
         row.addSubview(label)
 
         let button = NSButton(title: "去授权…", target: self, action: #selector(requestAccessibility(_:)))
         button.translatesAutoresizingMaskIntoConstraints = false
-        button.isBordered = false
-        button.attributedTitle = NSAttributedString(string: "去授权…", attributes: [
-            .font: NSFont.systemFont(ofSize: 13),
-            .foregroundColor: NSColor.controlAccentColor,
-        ])
-        button.setContentHuggingPriority(.required, for: .horizontal)
-        button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        button.bezelStyle = .rounded
         row.addSubview(button)
 
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: row.leadingAnchor),
-            icon.centerYAnchor.constraint(equalTo: label.centerYAnchor),
+            icon.centerYAnchor.constraint(equalTo: row.centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 16),
             icon.heightAnchor.constraint(equalToConstant: 16),
             label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6),
-            label.topAnchor.constraint(equalTo: row.topAnchor),
-            label.bottomAnchor.constraint(equalTo: row.bottomAnchor),
+            label.centerYAnchor.constraint(equalTo: row.centerYAnchor),
             label.trailingAnchor.constraint(lessThanOrEqualTo: button.leadingAnchor, constant: -8),
             button.trailingAnchor.constraint(equalTo: row.trailingAnchor),
-            button.centerYAnchor.constraint(equalTo: label.centerYAnchor),
+            button.centerYAnchor.constraint(equalTo: row.centerYAnchor),
         ])
         return row
     }
@@ -240,17 +294,26 @@ final class SettingsView: NSView {
         launchToggle = toggle
         rows.append(toggleRow)
         if model.launchAtLoginNeedsApproval {
-            rows.append(caption("请在 系统设置 → 通用 → 登录项 中允许 MultiVol。", color: .systemOrange))
+            rows.append(makeCaptionRow("请在 系统设置 → 通用 → 登录项 中允许 MultiVol。", color: .systemOrange))
         }
         return rows
     }
 
     private func balanceRows() -> [NSView] {
-        var rows: [NSView] = []
         if model.subdevices.isEmpty {
-            rows.append(makeLabel("未找到多输出设备", font: .systemFont(ofSize: 13), color: .secondaryLabelColor))
-            return rows
+            let row = NSView()
+            row.translatesAutoresizingMaskIntoConstraints = false
+            row.heightAnchor.constraint(equalToConstant: 36).isActive = true
+            let label = makeLabel("未找到多输出设备", font: .systemFont(ofSize: 13), color: .secondaryLabelColor)
+            row.addSubview(label)
+            NSLayoutConstraint.activate([
+                label.leadingAnchor.constraint(equalTo: row.leadingAnchor),
+                label.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            ])
+            return [row]
         }
+
+        var rows: [NSView] = []
         for device in model.subdevices {
             if device.controllable {
                 rows.append(makeBalanceRow(device))
@@ -258,13 +321,14 @@ final class SettingsView: NSView {
                 rows.append(makeUncontrollableBalanceRow(device))
             }
         }
-        rows.append(caption("主面板的声音滑块会按此比例同步调节所有子设备。"))
+        rows.append(makeCaptionRow("主面板的声音滑块会按此比例同步调节所有子设备。", color: .secondaryLabelColor))
         return rows
     }
 
     private func makeBalanceRow(_ device: SubDeviceInfo) -> NSView {
         let row = NSView()
         row.translatesAutoresizingMaskIntoConstraints = false
+        row.heightAnchor.constraint(equalToConstant: 54.5).isActive = true
 
         let name = makeLabel(device.name, font: .systemFont(ofSize: 13), color: .labelColor, truncates: true)
         let percent = makeLabel("0%", font: .monospacedDigitSystemFont(ofSize: 13, weight: .regular), color: .secondaryLabelColor)
@@ -285,14 +349,14 @@ final class SettingsView: NSView {
 
         NSLayoutConstraint.activate([
             name.leadingAnchor.constraint(equalTo: row.leadingAnchor),
-            name.topAnchor.constraint(equalTo: row.topAnchor),
+            name.topAnchor.constraint(equalTo: row.topAnchor, constant: 10),
             name.trailingAnchor.constraint(lessThanOrEqualTo: percent.leadingAnchor, constant: -8),
             percent.trailingAnchor.constraint(equalTo: row.trailingAnchor),
             percent.centerYAnchor.constraint(equalTo: name.centerYAnchor),
-            slider.leadingAnchor.constraint(equalTo: row.leadingAnchor),
+            slider.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 163),
             slider.trailingAnchor.constraint(equalTo: row.trailingAnchor),
-            slider.topAnchor.constraint(equalTo: name.bottomAnchor, constant: 4),
-            slider.bottomAnchor.constraint(equalTo: row.bottomAnchor),
+            slider.topAnchor.constraint(equalTo: name.bottomAnchor, constant: 2),
+            slider.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -8),
         ])
 
         balanceSliders[device.id] = slider
@@ -303,6 +367,7 @@ final class SettingsView: NSView {
     private func makeUncontrollableBalanceRow(_ device: SubDeviceInfo) -> NSView {
         let row = NSView()
         row.translatesAutoresizingMaskIntoConstraints = false
+        row.heightAnchor.constraint(equalToConstant: 54.5).isActive = true
 
         let name = makeLabel(device.name, font: .systemFont(ofSize: 13), color: .labelColor, truncates: true)
         let status = makeLabel("不可调", font: .systemFont(ofSize: 11), color: .secondaryLabelColor)
@@ -315,7 +380,7 @@ final class SettingsView: NSView {
 
         NSLayoutConstraint.activate([
             name.leadingAnchor.constraint(equalTo: row.leadingAnchor),
-            name.topAnchor.constraint(equalTo: row.topAnchor),
+            name.topAnchor.constraint(equalTo: row.topAnchor, constant: 10),
             name.trailingAnchor.constraint(lessThanOrEqualTo: status.leadingAnchor, constant: -8),
             status.trailingAnchor.constraint(equalTo: row.trailingAnchor),
             status.centerYAnchor.constraint(equalTo: name.centerYAnchor),
@@ -328,11 +393,8 @@ final class SettingsView: NSView {
             NSLayoutConstraint.activate([
                 noteLabel.leadingAnchor.constraint(equalTo: row.leadingAnchor),
                 noteLabel.trailingAnchor.constraint(equalTo: row.trailingAnchor),
-                noteLabel.topAnchor.constraint(equalTo: name.bottomAnchor, constant: 4),
-                noteLabel.bottomAnchor.constraint(equalTo: row.bottomAnchor),
+                noteLabel.topAnchor.constraint(equalTo: name.bottomAnchor, constant: 6),
             ])
-        } else {
-            name.bottomAnchor.constraint(equalTo: row.bottomAnchor).isActive = true
         }
         return row
     }
@@ -342,28 +404,32 @@ final class SettingsView: NSView {
         rows.append(makeInfoRow(title: "多输出设备", value: model.controlled?.name ?? "未找到"))
         rows.append(makeInfoRow(title: "系统输出", value: model.activeOutput?.name ?? model.currentDefaultName))
 
-        let buttons = NSStackView()
-        buttons.orientation = .horizontal
-        buttons.alignment = .centerY
-        buttons.spacing = 8
-        buttons.translatesAutoresizingMaskIntoConstraints = false
+        let row = NSView()
+        row.translatesAutoresizingMaskIntoConstraints = false
+        row.heightAnchor.constraint(equalToConstant: 40).isActive = true
 
         let midi = NSButton(title: "打开音频 MIDI 设置…", target: self, action: #selector(openAudioMIDI(_:)))
+        midi.translatesAutoresizingMaskIntoConstraints = false
         midi.bezelStyle = .rounded
-        buttons.addArrangedSubview(midi)
+        row.addSubview(midi)
 
-        let spacer = NSView()
-        spacer.translatesAutoresizingMaskIntoConstraints = false
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        buttons.addArrangedSubview(spacer)
+        NSLayoutConstraint.activate([
+            midi.leadingAnchor.constraint(equalTo: row.leadingAnchor),
+            midi.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+        ])
 
         if !model.activeOutputIsMultiOutput, model.controlled != nil {
             let switchButton = NSButton(title: "切换到多输出设备", target: self, action: #selector(switchToControlled(_:)))
+            switchButton.translatesAutoresizingMaskIntoConstraints = false
             switchButton.bezelStyle = .rounded
-            buttons.addArrangedSubview(switchButton)
+            row.addSubview(switchButton)
+            NSLayoutConstraint.activate([
+                switchButton.trailingAnchor.constraint(equalTo: row.trailingAnchor),
+                switchButton.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+                midi.trailingAnchor.constraint(lessThanOrEqualTo: switchButton.leadingAnchor, constant: -8),
+            ])
         }
-        rows.append(buttons)
+        rows.append(row)
         return rows
     }
 
@@ -389,18 +455,29 @@ final class SettingsView: NSView {
         return label
     }
 
-    private func caption(_ text: String, color: NSColor = .secondaryLabelColor) -> NSTextField {
+    private func makeCaptionRow(_ text: String, color: NSColor) -> NSView {
+        let row = NSView()
+        row.translatesAutoresizingMaskIntoConstraints = false
+        row.heightAnchor.constraint(equalToConstant: 35).isActive = true
         let label = makeLabel(text, font: .systemFont(ofSize: 11), color: color, wrapping: true)
         label.preferredMaxLayoutWidth = 360
-        return label
+        row.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: row.leadingAnchor),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: row.trailingAnchor),
+            label.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+        ])
+        return row
     }
 
     private func makeToggleRow(title: String, isOn: Bool, action: Selector) -> (NSView, NSSwitch) {
         let row = NSView()
         row.translatesAutoresizingMaskIntoConstraints = false
+        row.heightAnchor.constraint(equalToConstant: 37).isActive = true
         let label = makeLabel(title, font: .systemFont(ofSize: 13), color: .labelColor)
         let toggle = NSSwitch()
         toggle.translatesAutoresizingMaskIntoConstraints = false
+        toggle.controlSize = .small
         toggle.state = isOn ? .on : .off
         toggle.target = self
         toggle.action = action
@@ -412,7 +489,6 @@ final class SettingsView: NSView {
             toggle.trailingAnchor.constraint(equalTo: row.trailingAnchor),
             toggle.centerYAnchor.constraint(equalTo: row.centerYAnchor),
             label.trailingAnchor.constraint(lessThanOrEqualTo: toggle.leadingAnchor, constant: -8),
-            row.heightAnchor.constraint(equalToConstant: 22),
         ])
         return (row, toggle)
     }
@@ -420,6 +496,7 @@ final class SettingsView: NSView {
     private func makeInfoRow(title: String, value: String) -> NSView {
         let row = NSView()
         row.translatesAutoresizingMaskIntoConstraints = false
+        row.heightAnchor.constraint(equalToConstant: 36).isActive = true
         let left = makeLabel(title, font: .systemFont(ofSize: 13), color: .labelColor)
         let right = makeLabel(value, font: .systemFont(ofSize: 13), color: .secondaryLabelColor)
         row.addSubview(left)
@@ -434,7 +511,6 @@ final class SettingsView: NSView {
             right.trailingAnchor.constraint(equalTo: row.trailingAnchor),
             right.centerYAnchor.constraint(equalTo: row.centerYAnchor),
             left.trailingAnchor.constraint(lessThanOrEqualTo: right.leadingAnchor, constant: -8),
-            row.heightAnchor.constraint(equalToConstant: 20),
         ])
         return row
     }

@@ -17,7 +17,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var cachedStatusImages: [Int: NSImage] = [:]
     private var lastStatusIconKey = -1
-    private var lastToolTip: String?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -143,16 +142,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             lastStatusIconKey = iconKey
         }
 
-        let tooltip: String
-        if let output = model.activeOutput {
-            tooltip = "MultiVol · \(output.name) · \(Int((level * 100).rounded()))%"
-        } else {
-            tooltip = "MultiVol · 声音"
-        }
-        if tooltip != lastToolTip {
-            button.toolTip = tooltip
-            lastToolTip = tooltip
-        }
     }
 
     @objc private func statusItemClicked(_ sender: Any?) {

@@ -82,11 +82,18 @@ final class SoundPanelController {
         effect.material = .popover
         effect.blendingMode = .behindWindow
         effect.state = .active
-        effect.wantsLayer = true
-        effect.layer?.cornerRadius = 5
-        effect.layer?.cornerCurve = .continuous
-        effect.layer?.masksToBounds = true
         effect.autoresizingMask = [.width, .height]
+        // Clip both the backdrop material and the content with a stretchable
+        // rounded mask; layer.cornerRadius on an NSVisualEffectView does not
+        // clip the behind-window material reliably.
+        let mask = NSImage(size: NSSize(width: 20, height: 20), flipped: false) { rect in
+            NSColor.white.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5).fill()
+            return true
+        }
+        mask.capInsets = NSEdgeInsets(top: 5, left: 5, bottom: 5, right: 5)
+        mask.resizingMode = .stretch
+        effect.maskImage = mask
 
         let content = SoundPanelView(model: model)
         content.frame = initial
