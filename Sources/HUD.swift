@@ -1,13 +1,15 @@
 import AppKit
 
 /// Replica of the macOS system volume HUD drawn by OSDUIHelper.app:
-/// a 200×200 translucent rounded tile at window level 2005, centered
-/// horizontally and 140 pt above the bottom of the screen.
+/// a 200×200 frosted tile at window level 2005, centered horizontally and
+/// 140 pt above the bottom of the screen.
 ///
 /// Recovered from OSDUIHelper (Swift classes OSDMeterViewLight/Dark,
 /// BSUIMeterBlocks, BSUIMeterBlockLight/Dark, constants METER_BLOCKS,
 /// BLOCK_WIDTH, BLOCK_HEIGHT, BLOCK_GAP_X/Y, CORNER_RADIUS):
-/// - tile rendered at ~70% opacity, corner radius 20 pt, 200×200 pt;
+/// - background = NSVisualEffectView as window contentView, behind-window
+///   blending, active state, private material 26, stretchable 40×40 mask with
+///   18 pt corner radius and 18 pt cap insets;
 /// - speaker glyph = OSDUIHelper's own Volume.pdf / Mute.pdf (170×170 pt)
 ///   drawn centered at (15, 15);
 /// - level bar = 16 cells of 10×8 pt, 20 pt from left/right/bottom:
@@ -20,6 +22,12 @@ final class HUDWindow: NSPanel {
     private let hudView = HUDView(frame: NSRect(origin: .zero, size: HUDWindow.panelSize))
     private var hideWork: DispatchWorkItem?
     private var isHUDVisible = false
+    private var generation = 0
+
+    /// Called after the fade-out has finished and the window has been ordered out.
+    var onHidden: (() -> Void)?
+
+    var isShowing: Bool { isHUDVisible }
 
     init() {
         super.init(contentRect: NSRect(origin: .zero, size: Self.panelSize),
@@ -45,11 +53,18 @@ final class HUDWindow: NSPanel {
     func show(level: Double, muted: Bool) {
         hudView.update(level: level, muted: muted)
         position()
+        generation &+= 1
         hideWork?.cancel()
         if !isHUDVisible {
             isHUDVisible = true
-            alphaValue = 1 // the system HUD appears without a fade-in
             orderFrontRegardless()
+        }
+        // The system HUD appears without a fade-in; also cancels an in-flight fade.
+        if alphaValue != 1 {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0
+                animator().alphaValue = 1
+            }
         }
         let work = DispatchWorkItem { [weak self] in self?.hide() }
         hideWork = work
@@ -65,14 +80,18 @@ final class HUDWindow: NSPanel {
 
     private func hide() {
         guard isHUDVisible else { return }
+        let currentGeneration = generation
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.68
             context.timingFunction = CAMediaTimingFunction(name: .linear)
             animator().alphaValue = 0
         }, completionHandler: { [weak self] in
-            guard let self, self.isHUDVisible else { return }
+            guard let self,
+                  self.isHUDVisible,
+                  self.generation == currentGeneration else { return }
             self.isHUDVisible = false
             self.orderOut(nil)
+            self.onHidden?()
         })
     }
 
@@ -129,6 +148,7 @@ final class HUDGaugeView: NSView {
 
     private let volumeImage: NSImage? = HUDGaugeView.loadImage("Volume")
     private let muteImage: NSImage? = HUDGaugeView.loadImage("Mute")
+    private var tintedCache: [String: NSImage] = [:]
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -161,6 +181,7 @@ final class HUDGaugeView: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        tintedCache.removeAll()
         needsDisplay = true
     }
 
@@ -178,8 +199,17 @@ final class HUDGaugeView: NSView {
         let height = bounds.height
 
         // System speaker glyph: 170×170 pt PDF centered in the tile (origin 15, 15).
-        if let base = muted ? (muteImage ?? volumeImage) : volumeImage {
-            let tinted = tintedImage(base, color: contentColor)
+        let useMute = muted && muteImage != nil
+        if let base = useMute ? muteImage : volumeImage {
+            let key = "\(useMute ? "mute" : "volume")-\(isDark ? "dark" : "light")"
+            let tinted: NSImage
+            if let cached = tintedCache[key] {
+                tinted = cached
+            } else {
+                let image = tintedImage(base, color: contentColor)
+                tintedCache[key] = image
+                tinted = image
+            }
             tinted.draw(in: NSRect(x: (width - 170) / 2, y: (height - 170) / 2, width: 170, height: 170),
                         from: .zero, operation: .sourceOver, fraction: 1)
         }

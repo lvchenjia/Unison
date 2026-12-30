@@ -8,13 +8,19 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 swiftc -O -swift-version 5 -target arm64-apple-macos13.0 \
   Sources/AudioControl.swift \
+  Sources/AudioBackend.swift \
   Sources/LaunchAtLogin.swift \
+  Sources/VolumeFeedback.swift \
   Sources/VolumeKeyTap.swift \
+  Sources/VolumeState.swift \
   Sources/VolumeModel.swift \
   Sources/Components.swift \
   Sources/HUD.swift \
-  Sources/PopoverView.swift \
+  Sources/SoundPanelLayout.swift \
+  Sources/SoundPanelView.swift \
+  Sources/SoundPanelController.swift \
   Sources/SettingsView.swift \
+  Sources/SettingsWindowController.swift \
   Sources/MenuPanel.swift \
   Sources/AppDelegate.swift \
   Sources/main.swift \

@@ -1,41 +1,45 @@
 import AppKit
 import ApplicationServices
-import Combine
-import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = VolumeModel()
     private let keyTap = VolumeKeyTap()
 
     private var statusItem: NSStatusItem!
-    private var panel: MenuPanel!
-    private var hostingView: NSHostingView<PopoverView>!
-    private var settingsWindow: NSWindow?
-    private var hud: HUDWindow!
+    private var panelController: SoundPanelController!
+    private var settingsController: SettingsWindowController!
 
-    private var modelObserver: AnyCancellable?
-    private var localKeyMonitor: Any?
-    private var globalClickMonitor: Any?
-    private var localClickMonitor: Any?
-    private var resignObserver: NSObjectProtocol?
+    private var hud: HUDWindow?
+    private var hudIdleWork: DispatchWorkItem?
+
     private var permissionTimer: Timer?
+    private var activationObserver: NSObjectProtocol?
+
+    private var cachedStatusImages: [Int: NSImage] = [:]
+    private var lastStatusIconKey = -1
+    private var lastToolTip: String?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        hud = HUDWindow()
-        setupStatusItem()
-        setupPanel()
 
-        model.onStateChange = { [weak self] in self?.refreshStatusItem() }
-        model.onShowHUD = { [weak self] level, muted in self?.hud.show(level: level, muted: muted) }
+        setupStatusItem()
+        panelController = SoundPanelController(model: model, statusItem: statusItem)
+        settingsController = SettingsWindowController(model: model)
+
+        model.onStateChange = { [weak self] in self?.modelDidChange() }
+        model.onShowHUD = { [weak self] level, muted in self?.showHUD(level: level, muted: muted) }
         keyTap.onKey = { [weak self] key, down, modifiers in
             self?.model.handleMediaKey(key, down: down, modifiers: modifiers) ?? false
         }
 
-        pollPermission()
-        let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in self?.pollPermission() }
-        RunLoop.main.add(timer, forMode: .common)
-        permissionTimer = timer
+        activationObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                                                                   object: NSApp,
+                                                                   queue: .main) { [weak self] _ in
+            self?.refreshPermission()
+        }
+
+        refreshStatusItem()
+        refreshPermission()
 
         if model.volumeKeysEnabled && !AXIsProcessTrusted() && !model.didAutoPrompt {
             model.didAutoPrompt = true
@@ -45,28 +49,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        refreshStatusItem()
-
-        // Debug hook: allow opening the panel without clicking the status item.
-        let wantsPanel = ProcessInfo.processInfo.arguments.contains("--show-panel")
+        let arguments = ProcessInfo.processInfo.arguments
+        let wantsPanel = arguments.contains("--show-panel")
             || ProcessInfo.processInfo.environment["MULTIVOL_SHOW_PANEL"] == "1"
         if wantsPanel {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                self?.showPanel()
+                self?.panelController.show()
+            }
+        }
+        if arguments.contains("--show-settings") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                self?.settingsController.show()
+            }
+        }
+        if arguments.contains("--show-hud") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                self?.showHUD(level: 0.5625, muted: false)
             }
         }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         permissionTimer?.invalidate()
+        permissionTimer = nil
+        hudIdleWork?.cancel()
+        if let activationObserver { NotificationCenter.default.removeObserver(activationObserver) }
         keyTap.stop()
-        hud.hideImmediately()
-        if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
-        if let globalClickMonitor { NSEvent.removeMonitor(globalClickMonitor) }
-        if let localClickMonitor { NSEvent.removeMonitor(localClickMonitor) }
-        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
-        panel?.orderOut(nil)
-        settingsWindow?.close()
+        hud?.hideImmediately()
+        panelController?.hideImmediately()
+        settingsController?.close()
+    }
+
+    private func modelDidChange() {
+        refreshStatusItem()
+        panelController?.refresh()
+        settingsController?.refresh()
+        applyPermission(trusted: model.accessibilityTrusted)
     }
 
     // MARK: - Status item
@@ -86,28 +104,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func refreshStatusItem() {
         guard let button = statusItem?.button else { return }
-        // Control Center's sound menu-bar item: a variable-value
-        // speaker.wave.3.fill symbol. Inactive waves stay visible in light gray;
-        // waves up to the current volume are drawn solid (thresholds 0 / 0.4 / 0.7).
         let level = model.activeSliderValue
-        let image: NSImage?
+        let iconKey: Int
         if level <= 0.0001 {
-            image = NSImage(systemSymbolName: "speaker.slash.fill",
-                            variableValue: 0,
-                            accessibilityDescription: "声音")
+            iconKey = 0
+        } else if level < 0.4 {
+            iconKey = 1
+        } else if level < 0.7 {
+            iconKey = 2
         } else {
-            image = NSImage(systemSymbolName: "speaker.wave.3.fill",
-                            variableValue: CGFloat(level),
-                            accessibilityDescription: "声音")
+            iconKey = 3
         }
-        image?.isTemplate = true
-        button.image = image
 
+        if lastStatusIconKey != iconKey {
+            let image: NSImage?
+            if iconKey == 0 {
+                image = NSImage(systemSymbolName: "speaker.slash.fill",
+                                variableValue: 0,
+                                accessibilityDescription: "声音")
+            } else {
+                let variable: Double
+                switch iconKey {
+                case 1: variable = 0.2
+                case 2: variable = 0.5
+                default: variable = 0.8
+                }
+                image = cachedStatusImages[iconKey] ?? {
+                    let created = NSImage(systemSymbolName: "speaker.wave.3.fill",
+                                          variableValue: CGFloat(variable),
+                                          accessibilityDescription: "声音")
+                    created?.isTemplate = true
+                    if let created { cachedStatusImages[iconKey] = created }
+                    return created
+                }()
+            }
+            image?.isTemplate = true
+            button.image = image
+            lastStatusIconKey = iconKey
+        }
+
+        let tooltip: String
         if let output = model.activeOutput {
-            let percent = Int((level * 100).rounded())
-            button.toolTip = "MultiVol · \(output.name) · \(percent)%"
+            tooltip = "MultiVol · \(output.name) · \(Int((level * 100).rounded()))%"
         } else {
-            button.toolTip = "MultiVol · 声音"
+            tooltip = "MultiVol · 声音"
+        }
+        if tooltip != lastToolTip {
+            button.toolTip = tooltip
+            lastToolTip = tooltip
         }
     }
 
@@ -118,11 +162,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if isRightClick {
             showContextMenu()
         } else {
-            togglePanel()
+            panelController.toggle()
         }
     }
 
-    // MARK: - Right-click menu (app settings)
+    // MARK: - Right-click menu
 
     private func makeContextMenu() -> NSMenu {
         let menu = NSMenu()
@@ -138,172 +182,79 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showContextMenu() {
         guard let button = statusItem.button else { return }
-        hidePanel()
+        panelController.hide()
         defer { statusItem.menu = nil }
         statusItem.menu = makeContextMenu()
         button.performClick(nil)
+    }
+
+    @objc private func openSettingsWindow(_ sender: Any?) {
+        panelController.hide()
+        settingsController.show()
     }
 
     @objc private func quitApp(_ sender: Any?) {
         NSApp.terminate(nil)
     }
 
-    // MARK: - Settings window
+    // MARK: - HUD
 
-    @objc private func openSettingsWindow(_ sender: Any?) {
-        hidePanel()
-        if settingsWindow == nil {
-            let hosting = NSHostingController(rootView: SettingsView(model: model))
-            hosting.sizingOptions = [.preferredContentSize]
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 600),
-                                  styleMask: [.titled, .closable, .miniaturizable],
-                                  backing: .buffered,
-                                  defer: false)
-            window.title = "MultiVol 设置"
-            window.isReleasedWhenClosed = false
-            window.contentViewController = hosting
-            window.center()
-            window.setFrameAutosaveName("MultiVolSettingsWindow")
-            settingsWindow = window
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        settingsWindow?.makeKeyAndOrderFront(nil)
-    }
-
-    // MARK: - Arrow-less menu panel
-
-    private func setupPanel() {
-        let initial = NSRect(x: 0, y: 0, width: 298, height: 264)
-
-        let effect = NSVisualEffectView(frame: initial)
-        effect.material = .popover
-        effect.blendingMode = .behindWindow
-        effect.state = .active
-        effect.wantsLayer = true
-        effect.layer?.cornerRadius = 5
-        effect.layer?.cornerCurve = .continuous
-        effect.layer?.masksToBounds = true
-        effect.autoresizingMask = [.width, .height]
-
-        let hosting = NSHostingView(rootView: PopoverView(model: model))
-        hosting.frame = initial
-        hosting.autoresizingMask = [.width, .height]
-        hostingView = hosting
-
-        let container = NSView(frame: initial)
-        container.wantsLayer = true
-        container.addSubview(effect)
-        container.addSubview(hosting)
-
-        let panel = MenuPanel(contentRect: initial)
-        panel.contentView = container
-        self.panel = panel
-
-        // SwiftUI content can change height (device list changes, errors, ...).
-        modelObserver = model.objectWillChange.sink { [weak self] _ in
-            DispatchQueue.main.async { self?.resizePanelToFit() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
-                self?.resizePanelToFit()
-            }
-        }
-
-        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, event.keyCode == 53, self.panel.isVisible else { return event } // Esc
-            self.hidePanel()
-            return nil
-        }
-
-        // Close on any click outside the panel (including other apps' menu bar items).
-        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
-            self?.hidePanel()
-        }
-        localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
-            guard let self, self.panel.isVisible else { return event }
-            let statusWindow = self.statusItem.button?.window
-            if event.window !== self.panel && event.window !== statusWindow {
-                self.hidePanel()
-            }
-            return event
-        }
-
-        // Hide when the app loses focus, like a system menu.
-        resignObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification,
-                                                               object: NSApp,
-                                                               queue: .main) { [weak self] _ in
-            self?.hidePanel()
-        }
-    }
-
-    /// Keeps the panel sized to the SwiftUI content, anchored at its top-right
-    /// corner so it grows downward.
-    private func resizePanelToFit() {
-        guard let hostingView, let container = panel?.contentView else { return }
-        hostingView.layoutSubtreeIfNeeded()
-        let fit = hostingView.fittingSize
-        guard fit.width > 1, fit.height > 1 else { return }
-        let size = NSSize(width: ceil(fit.width), height: ceil(fit.height))
-        let old = panel.frame
-        if abs(old.width - size.width) < 0.5 && abs(old.height - size.height) < 0.5 { return }
-        let newFrame = NSRect(x: old.maxX - size.width,
-                              y: old.maxY - size.height,
-                              width: size.width,
-                              height: size.height)
-        panel.setFrame(newFrame, display: true)
-        container.frame = NSRect(origin: .zero, size: size)
-        hostingView.frame = NSRect(origin: .zero, size: size)
-        if panel.isVisible { positionPanel() }
-    }
-
-    private func positionPanel() {
-        guard let button = statusItem.button, let buttonWindow = button.window else { return }
-        let buttonRect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
-        let size = panel.frame.size
-        let screen = buttonWindow.screen ?? NSScreen.main
-        let frame = screen?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let visible = screen?.visibleFrame ?? frame
-        var x = buttonRect.maxX - size.width
-        x = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
-        // Flush against the bottom edge of the menu bar (no gap below the icon).
-        let menuBarHeight = max(0, frame.maxY - visible.maxY)
-        let fallbackTop = frame.maxY - (menuBarHeight > 1 ? menuBarHeight : 24)
-        let top = min(buttonRect.minY, fallbackTop)
-        panel.setFrameOrigin(NSPoint(x: x, y: top - size.height))
-    }
-
-    private func togglePanel() {
-        if panel.isVisible {
-            hidePanel()
+    private func showHUD(level: Double, muted: Bool) {
+        let hud: HUDWindow
+        if let existing = self.hud {
+            hud = existing
         } else {
-            showPanel()
+            let created = HUDWindow()
+            created.onHidden = { [weak self] in self?.scheduleHUDRelease() }
+            self.hud = created
+            hud = created
         }
+        hudIdleWork?.cancel()
+        hudIdleWork = nil
+        hud.show(level: level, muted: muted)
     }
 
-    private func showPanel() {
-        resizePanelToFit()
-        positionPanel()
-        panel.alphaValue = 0
-        NSApp.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
-        panel.makeFirstResponder(nil)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.12
-            panel.animator().alphaValue = 1
+    private func scheduleHUDRelease() {
+        hudIdleWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, let hud = self.hud, !hud.isShowing else { return }
+            self.hud = nil
         }
-    }
-
-    private func hidePanel() {
-        panel.orderOut(nil)
+        hudIdleWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: work)
     }
 
     // MARK: - Accessibility permission
 
-    private func pollPermission() {
-        let trusted = AXIsProcessTrusted()
-        if trusted && !keyTap.isRunning {
+    private func refreshPermission() {
+        applyPermission(trusted: AXIsProcessTrusted())
+    }
+
+    private func applyPermission(trusted: Bool) {
+        let shouldRun = model.volumeKeysEnabled && trusted
+        if shouldRun && !keyTap.isRunning {
             _ = keyTap.start()
-        } else if !trusted && keyTap.isRunning {
+        } else if !shouldRun && keyTap.isRunning {
             keyTap.stop()
         }
         model.updatePermission(trusted: trusted, tapRunning: keyTap.isRunning)
+        syncPermissionTimer(trusted: trusted)
+    }
+
+    private func syncPermissionTimer(trusted: Bool) {
+        let needsPolling = model.volumeKeysEnabled && !trusted
+        if needsPolling {
+            if permissionTimer == nil {
+                let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+                    self?.refreshPermission()
+                }
+                timer.tolerance = 0.25
+                RunLoop.main.add(timer, forMode: .common)
+                permissionTimer = timer
+            }
+        } else {
+            permissionTimer?.invalidate()
+            permissionTimer = nil
+        }
     }
 }

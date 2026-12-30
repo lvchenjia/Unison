@@ -33,7 +33,7 @@ MultiVol 是一个菜单栏小工具：它不试图去改多输出设备的音�
 
 **HUD（按音量键时出现）**：按 `OSDUIHelper` 逆向结果复刻——200×200pt、18pt 圆角的磨砂方块（`NSVisualEffectView` 直接作为窗口 contentView，behind-window、active、私有 material 26，40×40 圆角 mask；窗口层级 2005，水平居中、距屏幕底 140pt）；扬声器图标使用系统自带的 `Volume.pdf` / `Mute.pdf`（170×170pt）；底部 16 格 10×8pt 音量条（距左/右/底各 20pt）：当前音量对应的格子（从左起）为 1pt 描边空心格，其余为实心条。停留 1.05 秒后以 0.68 秒线性淡出（实测时序）。
 
-**菜单栏图标**：`speaker.wave.3.fill` 的 variableValue 模板图，按音量点亮波形（0.1–0.3 一格、0.4–0.6 两格、0.7 以上三格，未点亮的波形保持浅灰），静音显示 `speaker.slash.fill`。
+**菜单栏图标**：`speaker.wave.3.fill` 的 variableValue 模板图，按音量点亮波形（低于 0.4 一格、0.4–0.7 两格、0.7 以上三格，未点亮的波形保持浅灰），静音显示 `speaker.slash.fill`。
 
 ## 已实现的功能
 
@@ -78,6 +78,7 @@ MultiVol 是一个菜单栏小工具：它不试图去改多输出设备的音�
 
 ```bash
 cd ~/Desktop/MultiVol
+./test.sh        # 运行逻辑、布局与状态机测试
 ./build.sh
 open build/MultiVol.app
 ```
@@ -97,26 +98,36 @@ tccutil reset Accessibility local.multivol
 
 ## 文件结构
 
+全部界面已迁移到 AppKit，不依赖 SwiftUI / Combine。
+
 | 文件 | 作用 |
 | --- | --- |
-| `Sources/AudioControl.swift` | CoreAudio 封装：设备枚举、多输出识别、输出设备列表、音量读写 |
-| `Sources/VolumeModel.swift` | 核心状态机：输出切换 / 多输出主音量 / 设备直接音量 / 持久化 / 键盘处理 |
+| `Sources/main.swift` | 应用入口 |
+| `Sources/AppDelegate.swift` | 状态栏项、右键菜单、HUD 生命周期、权限与事件 tap 协调 |
+| `Sources/AudioControl.swift` | CoreAudio 原始封装：设备枚举、多输出识别、音量读写 |
+| `Sources/AudioBackend.swift` | 音频后端协议与 CoreAudio 实现、监听 token |
+| `Sources/VolumeState.swift` | 主音量/比例/静音/步进/恢复等纯逻辑 |
+| `Sources/VolumeModel.swift` | 核心状态机、输出与状态同步、持久化、按键处理 |
+| `Sources/VolumeFeedback.swift` | 系统反馈音播放（按需加载） |
 | `Sources/VolumeKeyTap.swift` | `CGEventTap` 音量键拦截 |
-| `Sources/Components.swift` | 复刻 CapsuleSlider 的 `FillSlider`（系统 knob 素材、40pt 命中框） |
-| `Sources/HUD.swift` | 复刻 OSDUIHelper 音量 HUD（200×200 NSVisualEffectView material 26、Volume.pdf、16 格音量条） |
-| `Sources/PopoverView.swift` | 复刻控制中心「声音」面板（298×263pt） |
-| `Sources/SettingsView.swift` | 设置窗口（音量键 / 启动 / 设备平衡 / 设备） |
-| `Sources/MenuPanel.swift` | 无尖角、无边框的菜单栏弹出面板（替代 NSPopover） |
-| `Sources/AppDelegate.swift` | 菜单栏图标、无尖角面板、设置窗口、权限轮询 |
 | `Sources/LaunchAtLogin.swift` | 登录项（`SMAppService`） |
-| `Info.plist` | 应用元数据（`LSUIElement` 等） |
+| `Sources/Components.swift` | `CapsuleSliderView: NSControl`（自绘滑块） |
+| `Sources/SoundPanelLayout.swift` | 面板与滑块纯几何计算 |
+| `Sources/SoundPanelView.swift` | 面板内容视图、输出设备行、文本按钮 |
+| `Sources/SoundPanelController.swift` | 面板窗口、定位、外部点击/Esc、懒创建与释放 |
+| `Sources/SettingsView.swift` | AppKit 设置表单 |
+| `Sources/SettingsWindowController.swift` | 设置窗口宿主，关闭即释放 |
+| `Sources/HUD.swift` | HUD 窗口与绘制（`NSVisualEffectView` material 26、Volume.pdf、16 格音量条） |
+| `Sources/MenuPanel.swift` | 无尖角、无边框的菜单栏弹出面板 |
+| `Tests/main.swift` | 逻辑、布局、状态机测试 |
+| `test.sh` | 编译并运行测试 |
 | `build.sh` | 构建 + ad-hoc 签名脚本 |
 | `docs/系统逆向分析.md` | ControlCenter 声音面板与 OSDUIHelper HUD 逆向记录 |
 | `docs/应用说明.md` | 应用架构、界面规格、数据与构建说明 |
 
 ## 常见问题
 
-- **设置窗口显示「需要“辅助功能”权限才能接管音量键」**：右键图标 → 设置… → 点「去授权…」，在系统设置列表里打开 MultiVol 开关并输入密码 / Touch ID 确认。应用每秒检测一次，授权后自动接管，不需要重启。
+- **设置窗口显示「需要“辅助功能”权限才能接管音量键」**：右键图标 → 设置… → 点「去授权…」，在系统设置列表里打开 MultiVol 开关并输入密码 / Touch ID 确认。仅在未授权且开关开启时每秒检测，授权后停止轮询并自动接管，不需要重启。
 - **某个子设备显示「不可调」**：该设备没有暴露可写的软件音量属性，只能用它自己的硬件旋钮 / 遥控器调节。
 - **选中普通设备后音量键没接管**：这是预期行为——应用刻意不拦截，音量键由系统控制那个设备。在「输出」列表点「多输出设备」切回后自动恢复接管。
 - **想彻底卸载**：退出 MultiVol，删除 `/Applications/MultiVol.app` 和 `~/Desktop/MultiVol`；可选执行 `defaults delete local.multivol` 清除保存的状态。

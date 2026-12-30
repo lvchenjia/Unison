@@ -1,6 +1,12 @@
 import Foundation
 import ServiceManagement
 
+protocol LaunchAtLoginHandling {
+    var isEnabled: Bool { get }
+    var needsApproval: Bool { get }
+    @discardableResult func set(_ enabled: Bool) -> Bool
+}
+
 enum LaunchAtLogin {
     static var status: SMAppService.Status {
         SMAppService.mainApp.status
@@ -24,4 +30,10 @@ enum LaunchAtLogin {
             return false
         }
     }
+}
+
+struct LiveLaunchAtLogin: LaunchAtLoginHandling {
+    var isEnabled: Bool { LaunchAtLogin.status == .enabled }
+    var needsApproval: Bool { LaunchAtLogin.status == .requiresApproval }
+    @discardableResult func set(_ enabled: Bool) -> Bool { LaunchAtLogin.set(enabled) }
 }

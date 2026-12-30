@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 
 /// First SF Symbol that exists on this system.
 func availableSymbol(_ candidates: [String], fallback: String) -> String {
@@ -9,154 +8,225 @@ func availableSymbol(_ candidates: [String], fallback: String) -> String {
     return fallback
 }
 
-/// Volume slider replicating Control Center's private `CapsuleSlider`
-/// (ControlCenter.app: CapsuleSlider / CapsuleSliderMetrics / CapsuleSliderAppearance).
-///
-/// Metrics recovered from its Swift metadata and Assets.car:
-/// - view height 40 pt (270×40 pt AX frame), capsule (`trackHeight`) 22 pt centered;
-/// - fill capsule (`slider-fill`): 31×20 pt inside a 33×22 pt canvas (1 pt inset);
-/// - outline (`slider-track-outline`): 33×22 pt ring, 11 pt stretchable caps;
-/// - knob (`slider-knob`): 40×40 pt image = 20 pt white circle + baked shadow;
-///   pressed state uses `slider-knob-pressed` (circle turns 240 gray, tighter shadow).
-///
-/// `hitPadding` (9 pt) makes the SwiftUI view 40 pt tall around the 22 pt capsule,
-/// matching the system slider's reported AX frame.
-struct FillSlider: View {
-    @Binding var value: Double
-    var height: CGFloat = 22
-    var hitPadding: CGFloat = 0
-    var symbol: String?
-    var symbolSize: CGFloat = 12
-    var symbolLeading: CGFloat = 6
-    var label: String = "音量"
-    var isEnabled: Bool = true
-    var accessibilityID: String? = nil
-    var onEditingChanged: (Bool) -> Void = { _ in }
+/// Exact AX frame for a view, in the top-left-origin screen coordinates used by AX.
+/// NSControl/NSTextField default frames include a 1pt alignment-ring expansion.
+func exactAccessibilityFrame(for view: NSView) -> NSRect? {
+    guard let window = view.window else { return nil }
+    let inWindow = view.convert(view.bounds, to: nil)
+    return window.convertToScreen(inWindow)
+}
 
-    @State private var isDragging = false
-    @Environment(\.colorScheme) private var colorScheme
+/// AppKit replica of ControlCenter's private `CapsuleSlider`.
+/// Geometry and resources come from the reverse-engineering notes in
+/// `docs/系统逆向分析.md`: 40pt total height around a 22pt capsule, white fill
+/// capsule inset by 1pt, 40pt knob image (20pt circle plus baked shadow).
+final class CapsuleSliderView: NSControl {
+    var onValueChanged: ((Double) -> Void)?
+    var onEditingChanged: ((Bool) -> Void)?
 
-    // Assets extracted from ControlCenter.app/Contents/Resources/Assets.car
-    private static let knobImage = FillSlider.loadAsset("slider-knob", size: NSSize(width: 40, height: 40))
-    private static let knobPressedImage = FillSlider.loadAsset("slider-knob-pressed", size: NSSize(width: 40, height: 40))
+    var sliderLabel: String = "音量"
+    var sliderIdentifier: String?
 
-    private var iconColor: Color {
-        colorScheme == .dark ? Color(white: 0.50) : Color(white: 0.72)
+    var symbolName: String? {
+        didSet {
+            guard oldValue != symbolName else { return }
+            needsDisplay = true
+        }
+    }
+
+    private(set) var value: Double = 0
+    private(set) var isDragging = false
+
+    let metrics: CapsuleSliderMetrics
+
+    private var tintedIconCache: [String: NSImage] = [:]
+
+    private static let knobImage = CapsuleSliderView.loadAsset("slider-knob", size: NSSize(width: 40, height: 40))
+    private static let knobPressedImage = CapsuleSliderView.loadAsset("slider-knob-pressed", size: NSSize(width: 40, height: 40))
+
+    init(metrics: CapsuleSliderMetrics = .soundPanel,
+         label: String,
+         symbolName: String? = nil,
+         accessibilityID: String? = nil) {
+        self.metrics = metrics
+        self.sliderLabel = label
+        self.symbolName = symbolName
+        self.sliderIdentifier = accessibilityID
+        super.init(frame: NSRect(x: 0, y: 0, width: 270, height: metrics.totalHeight))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.slider)
+        setAccessibilityLabel(label)
+        if let accessibilityID { setAccessibilityIdentifier(accessibilityID) }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override var isEnabled: Bool {
+        didSet { needsDisplay = true }
+    }
+
+    func setValue(_ newValue: Double) {
+        let clamped = min(max(newValue, 0), 1)
+        guard abs(clamped - value) > 0.00001 else { return }
+        value = clamped
+        needsDisplay = true
     }
 
     private static func loadAsset(_ name: String, size: NSSize) -> NSImage? {
         var url = Bundle.main.url(forResource: name, withExtension: "png")
         if url == nil {
-            // Fallback for the offscreen render harness (not inside an app bundle).
             let dev = FileManager.default.homeDirectoryForCurrentUser
                 .appendingPathComponent("Desktop/MultiVol/Sources/Assets/\(name).png")
             if FileManager.default.fileExists(atPath: dev.path) { url = dev }
         }
         guard let url, let data = try? Data(contentsOf: url),
               let rep = NSBitmapImageRep(data: data) else { return nil }
-        // The extracted renditions are @2x bitmaps: give the rep its point size
-        // so SwiftUI sees a 2x image of the intended dimensions.
         rep.size = size
         let image = NSImage(size: size)
         image.addRepresentation(rep)
         return image
     }
 
-    var body: some View {
-        GeometryReader { geo in
-            let width = geo.size.width
-            let totalHeight = geo.size.height
-            let clamped = min(max(value, 0), 1)
-            let knobDiameter = max(height - 2, 8)
-            let inset: CGFloat = 1
-            let travel = max(width - knobDiameter - inset * 2, 1)
-            let knobCenterX = inset + knobDiameter / 2 + travel * CGFloat(clamped)
-            let knobSize: CGFloat = 40
-            let shape = Capsule(style: .continuous)
-            let showsKnob = isEnabled && FillSlider.knobImage != nil
+    private var isDarkAppearance: Bool {
+        effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    }
 
-            ZStack(alignment: .leading) {
-                if showsKnob {
-                    // Track interior (enabled)
-                    shape.fill(Color.primary.opacity(0.12))
-                        .frame(width: width, height: height)
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        tintedIconCache.removeAll()
+        needsDisplay = true
+    }
 
-                    // White fill capsule: 1 pt inset, 20 pt tall (slider-fill asset geometry).
-                    // A full capsule masked at the knob center, so its cut edge is hidden
-                    // exactly inside the knob circle (no visible rounded seam).
-                    Capsule(style: .continuous)
-                        .fill(Color.white)
-                        .frame(width: width - 2, height: height - 2)
-                        .mask(alignment: .leading) {
-                            Rectangle().frame(width: max(knobCenterX - inset, 0))
-                        }
-                        .offset(x: inset)
+    private func tintedIcon(named name: String) -> NSImage? {
+        let key = "\(name)-\(isDarkAppearance ? "dark" : "light")"
+        if let cached = tintedIconCache[key] { return cached }
+        let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+        guard let base = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(config) else { return nil }
+        let color = isDarkAppearance ? NSColor(white: 0.50, alpha: 1) : NSColor(white: 0.72, alpha: 1)
+        let size = base.size
+        let tinted = NSImage(size: size)
+        tinted.lockFocus()
+        base.draw(in: NSRect(origin: .zero, size: size), from: .zero, operation: .sourceOver, fraction: 1)
+        color.set()
+        NSRect(origin: .zero, size: size).fill(using: .sourceAtop)
+        tinted.unlockFocus()
+        tintedIconCache[key] = tinted
+        return tinted
+    }
 
-                    // Outline: 1 pt ring, 10.2% black (from the system's
-                    // slider-track-outline asset: 2 px ring @2x, alpha 26/255;
-                    // the dark-appearance rendition of that asset is empty).
-                    if colorScheme != .dark {
-                        shape.strokeBorder(Color.black.opacity(26.0 / 255.0), lineWidth: 1)
-                            .frame(width: width, height: height)
-                    }
-                } else {
-                    // Disabled: light capsule + faint outline, no knob.
-                    shape.fill(Color.white.opacity(0.22))
-                        .frame(width: width, height: height)
-                    shape.strokeBorder(Color.primary.opacity(0.17), lineWidth: 1)
-                        .frame(width: width, height: height)
-                }
+    override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current else { return }
+        let width = bounds.width
+        let capsuleHeight = metrics.capsuleHeight
+        let capsuleTop = metrics.capsuleTop
+        let capsuleRect = CGRect(x: 0, y: capsuleTop, width: width, height: capsuleHeight)
+        let showsKnob = isEnabled && Self.knobImage != nil
 
-                if let symbol {
-                    Image(systemName: symbol)
-                        .font(.system(size: symbolSize, weight: .semibold))
-                        .foregroundStyle(iconColor)
-                        .padding(.leading, symbolLeading)
-                }
+        if showsKnob {
+            NSColor.labelColor.withAlphaComponent(0.12).setFill()
+            NSBezierPath(roundedRect: capsuleRect, xRadius: capsuleHeight / 2, yRadius: capsuleHeight / 2).fill()
+
+            let fillRect = capsuleRect.insetBy(dx: 1, dy: 1)
+            let clipRight = max(metrics.knobCenterX(value: value, width: width), 1)
+            context.saveGraphicsState()
+            NSBezierPath(rect: CGRect(x: 1, y: fillRect.minY,
+                                      width: max(clipRight - 1, 0), height: fillRect.height)).addClip()
+            NSColor.white.setFill()
+            NSBezierPath(roundedRect: fillRect, xRadius: fillRect.height / 2, yRadius: fillRect.height / 2).fill()
+            context.restoreGraphicsState()
+
+            if !isDarkAppearance {
+                let outlineRect = capsuleRect.insetBy(dx: 0.5, dy: 0.5)
+                let outline = NSBezierPath(roundedRect: outlineRect, xRadius: outlineRect.height / 2, yRadius: outlineRect.height / 2)
+                outline.lineWidth = 1
+                NSColor.black.withAlphaComponent(26.0 / 255.0).setStroke()
+                outline.stroke()
             }
-            .frame(width: width, height: height)
-            .frame(width: width, height: totalHeight, alignment: .center)
-            .overlay(alignment: .topLeading) {
-                if showsKnob,
-                   let knob = (isDragging && FillSlider.knobPressedImage != nil)
-                    ? FillSlider.knobPressedImage
-                    : FillSlider.knobImage {
-                    Image(nsImage: knob)
-                        .resizable()
-                        .frame(width: knobSize, height: knobSize)
-                        .offset(x: knobCenterX - knobSize / 2,
-                                y: (totalHeight - knobSize) / 2)
-                }
-            }
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { gesture in
-                        guard isEnabled else { return }
-                        if !isDragging {
-                            isDragging = true
-                            onEditingChanged(true)
-                        }
-                        let x = min(max(gesture.location.x, 0), width)
-                        value = Double(x / width)
-                    }
-                    .onEnded { _ in
-                        guard isDragging else { return }
-                        isDragging = false
-                        onEditingChanged(false)
-                    }
-            )
+        } else {
+            NSColor.white.withAlphaComponent(0.22).setFill()
+            NSBezierPath(roundedRect: capsuleRect, xRadius: capsuleHeight / 2, yRadius: capsuleHeight / 2).fill()
+            let outlineRect = capsuleRect.insetBy(dx: 0.5, dy: 0.5)
+            let outline = NSBezierPath(roundedRect: outlineRect, xRadius: outlineRect.height / 2, yRadius: outlineRect.height / 2)
+            outline.lineWidth = 1
+            NSColor.labelColor.withAlphaComponent(0.17).setStroke()
+            outline.stroke()
         }
-        .frame(height: height + hitPadding * 2)
-        .accessibilityRepresentation {
-            if let accessibilityID {
-                Slider(value: $value, in: 0...1)
-                    .accessibilityLabel(Text(label))
-                    .accessibilityIdentifier(accessibilityID)
-            } else {
-                Slider(value: $value, in: 0...1)
-                    .accessibilityLabel(Text(label))
-            }
+
+        if let symbolName, let icon = tintedIcon(named: symbolName) {
+            let iconSize = icon.size
+            icon.draw(in: CGRect(x: 6,
+                                 y: metrics.totalHeight / 2 - iconSize.height / 2,
+                                 width: iconSize.width,
+                                 height: iconSize.height),
+                      from: .zero, operation: .sourceOver, fraction: 1)
         }
+
+        if showsKnob {
+            let knob = (isDragging && Self.knobPressedImage != nil) ? Self.knobPressedImage : Self.knobImage
+            knob?.draw(in: metrics.knobRect(value: value, width: width),
+                       from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+    }
+
+    // MARK: Mouse
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        isDragging = true
+        onEditingChanged?(true)
+        updateValue(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isEnabled, isDragging else { return }
+        updateValue(with: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard isDragging else { return }
+        isDragging = false
+        needsDisplay = true
+        onEditingChanged?(false)
+    }
+
+    private func updateValue(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let newValue = metrics.value(forX: point.x, width: bounds.width)
+        value = newValue
+        needsDisplay = true
+        onValueChanged?(newValue)
+    }
+
+    // MARK: Accessibility
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityFrame() -> NSRect {
+        exactAccessibilityFrame(for: self) ?? super.accessibilityFrame()
+    }
+    override func accessibilityRole() -> NSAccessibility.Role? { .slider }
+    override func accessibilityLabel() -> String? { sliderLabel }
+    override func accessibilityValue() -> Any? { NSNumber(value: value) }
+    override func accessibilityMinValue() -> Any? { NSNumber(value: 0.0) }
+    override func accessibilityMaxValue() -> Any? { NSNumber(value: 1.0) }
+
+    override func accessibilityPerformIncrement() -> Bool {
+        guard isEnabled else { return false }
+        value = min(value + 0.05, 1)
+        needsDisplay = true
+        onValueChanged?(value)
+        return true
+    }
+
+    override func accessibilityPerformDecrement() -> Bool {
+        guard isEnabled else { return false }
+        value = max(value - 0.05, 0)
+        needsDisplay = true
+        onValueChanged?(value)
+        return true
     }
 }
