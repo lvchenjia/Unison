@@ -13,7 +13,9 @@ final class MenuPanel: NSPanel {
                    defer: false)
         isFloatingPanel = true
         level = .popUpMenu
-        collectionBehavior = [.transient, .ignoresCycle]
+        // .stationary keeps the panel in place during Exposé / Show Desktop
+        // (the hot-corner desktop preview) instead of being moved offscreen.
+        collectionBehavior = [.stationary, .ignoresCycle]
         hidesOnDeactivate = false
         isOpaque = false
         backgroundColor = .clear
