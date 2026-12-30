@@ -13,5 +13,5 @@ swiftc -O -swift-version 5 -target arm64-apple-macos13.0 \
   Sources/VolumeModel.swift \
   Sources/SoundPanelLayout.swift \
   Tests/main.swift \
-  -o build/multivol-tests
-./build/multivol-tests
+  -o build/unison-tests
+./build/unison-tests

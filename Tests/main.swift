@@ -276,7 +276,7 @@ struct ModelFixture {
     let login = FakeLoginItem()
 
     init() {
-        let suite = "MultiVolTests-\(UUID().uuidString)"
+        let suite = "UnisonTests-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
 

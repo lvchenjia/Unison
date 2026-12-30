@@ -95,7 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.action = #selector(statusItemClicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             button.imagePosition = .imageOnly
-            button.setAccessibilityLabel("MultiVol 音量")
+            button.setAccessibilityLabel("Unison 音量")
         }
         statusItem = item
         refreshStatusItem()
@@ -163,7 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.target = self
         menu.addItem(settings)
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "退出 MultiVol", action: #selector(quitApp(_:)), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "退出 Unison", action: #selector(quitApp(_:)), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
         return menu

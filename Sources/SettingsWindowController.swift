@@ -17,7 +17,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
                                   styleMask: [.titled, .closable, .miniaturizable],
                                   backing: .buffered,
                                   defer: false)
-            window.title = "MultiVol 设置"
+            window.title = "Unison 设置"
             window.isReleasedWhenClosed = false
             window.contentView = view
             window.delegate = self

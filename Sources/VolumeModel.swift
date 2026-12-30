@@ -499,7 +499,7 @@ final class VolumeModel {
         if ok {
             lastError = nil
         } else {
-            lastError = "无法设置登录时启动，请把 MultiVol 放到“应用程序”文件夹后再试"
+            lastError = "无法设置登录时启动，请把 Unison 放到“应用程序”文件夹后再试"
         }
         notify()
     }

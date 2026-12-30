@@ -26,7 +26,7 @@ enum LaunchAtLogin {
             }
             return true
         } catch {
-            NSLog("MultiVol: failed to update login item: \(error.localizedDescription)")
+            NSLog("Unison: failed to update login item: \(error.localizedDescription)")
             return false
         }
     }

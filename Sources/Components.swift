@@ -80,7 +80,7 @@ final class CapsuleSliderView: NSControl {
         var url = Bundle.main.url(forResource: name, withExtension: "png")
         if url == nil {
             let dev = FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Desktop/MultiVol/Sources/Assets/\(name).png")
+                .appendingPathComponent("Desktop/Unison/Sources/Assets/\(name).png")
             if FileManager.default.fileExists(atPath: dev.path) { url = dev }
         }
         guard let url, let data = try? Data(contentsOf: url),

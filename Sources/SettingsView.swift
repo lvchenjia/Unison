@@ -294,7 +294,7 @@ final class SettingsView: NSView {
         launchToggle = toggle
         rows.append(toggleRow)
         if model.launchAtLoginNeedsApproval {
-            rows.append(makeCaptionRow("请在 系统设置 → 通用 → 登录项 中允许 MultiVol。", color: .systemOrange))
+            rows.append(makeCaptionRow("请在 系统设置 → 通用 → 登录项 中允许 Unison。", color: .systemOrange))
         }
         return rows
     }
