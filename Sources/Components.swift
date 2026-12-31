@@ -148,13 +148,20 @@ final class CapsuleSliderView: NSControl {
                 outline.stroke()
             }
         } else {
-            NSColor.white.withAlphaComponent(0.22).setFill()
+            // Disabled appearance from ControlCenter's slider-fill-disabled /
+            // slider-track-outline-disabled assets:
+            // light: white 128/255 fill + 1pt black 13/255 outline;
+            // dark: white 77/255 fill, no outline.
+            let dark = isDarkAppearance
+            NSColor.white.withAlphaComponent((dark ? 77.0 : 128.0) / 255.0).setFill()
             NSBezierPath(roundedRect: capsuleRect, xRadius: capsuleHeight / 2, yRadius: capsuleHeight / 2).fill()
-            let outlineRect = capsuleRect.insetBy(dx: 0.5, dy: 0.5)
-            let outline = NSBezierPath(roundedRect: outlineRect, xRadius: outlineRect.height / 2, yRadius: outlineRect.height / 2)
-            outline.lineWidth = 1
-            NSColor.labelColor.withAlphaComponent(0.17).setStroke()
-            outline.stroke()
+            if !dark {
+                let outlineRect = capsuleRect.insetBy(dx: 0.5, dy: 0.5)
+                let outline = NSBezierPath(roundedRect: outlineRect, xRadius: outlineRect.height / 2, yRadius: outlineRect.height / 2)
+                outline.lineWidth = 1
+                NSColor.black.withAlphaComponent(13.0 / 255.0).setStroke()
+                outline.stroke()
+            }
         }
 
         if let symbolName, let icon = tintedIcon(named: symbolName) {
