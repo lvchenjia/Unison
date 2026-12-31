@@ -152,16 +152,18 @@ final class SoundPanelController {
 
     private func position() {
         guard let panel, let button = statusItem?.button, let buttonWindow = button.window else { return }
-        let buttonRect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
         let size = panel.frame.size
         let screen = buttonWindow.screen ?? NSScreen.main
         let frame = screen?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let visible = screen?.visibleFrame ?? frame
-        var x = buttonRect.maxX - size.width
+        // Control Center aligns the panel's right edge with the menu-bar item's
+        // clickable region (the whole NSStatusBarWindow), not the visible glyph.
+        let clickable = buttonWindow.frame
+        var x = clickable.maxX - size.width
         x = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
         // Flush against the bottom edge of the menu bar (no gap below the icon).
         let menuBarHeight = max(0, frame.maxY - visible.maxY)
-        let top = menuBarHeight > 1 ? visible.maxY : min(buttonRect.minY, frame.maxY)
+        let top = menuBarHeight > 1 ? visible.maxY : min(clickable.minY, frame.maxY)
         panel.setFrameOrigin(NSPoint(x: x, y: top - size.height))
     }
 
