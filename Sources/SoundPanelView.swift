@@ -7,9 +7,9 @@ private final class SeparatorView: NSView {
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        // Matches SwiftUI Divider: 1pt tall, system separator color
-        // (black 10% in light, white 10% in dark).
-        NSColor.separatorColor.setFill()
+        // 1pt tall divider. Plain separatorColor (10% black) looked too faint on
+        // the popover material; use the previous 16% primary tone.
+        NSColor.labelColor.withAlphaComponent(0.16).setFill()
         bounds.fill()
     }
 }

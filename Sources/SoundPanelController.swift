@@ -156,16 +156,16 @@ final class SoundPanelController {
         let screen = buttonWindow.screen ?? NSScreen.main
         let frame = screen?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let visible = screen?.visibleFrame ?? frame
-        // Control Center aligns the panel's leading edge with the menu-bar
-        // item's clickable region (the whole NSStatusBarWindow) and lets it open
-        // to the right. If it would cross the right screen margin, it shifts
-        // left just enough to fit.
+        // Prefer aligning the panel's leading edge with the menu-bar item's
+        // clickable region and opening to the right. If it does not fit, align
+        // the panel's trailing edge with the clickable region's trailing edge
+        // so it opens to the left (two clean anchor modes, no arbitrary clamp).
         let clickable = buttonWindow.frame
         var x = clickable.minX
         if x + size.width > visible.maxX - 8 {
-            x = visible.maxX - size.width - 8
+            x = clickable.maxX - size.width
         }
-        x = max(x, visible.minX + 8)
+        x = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
         // Flush against the bottom edge of the menu bar (no gap below the icon).
         let menuBarHeight = max(0, frame.maxY - visible.maxY)
         let top = menuBarHeight > 1 ? visible.maxY : min(clickable.minY, frame.maxY)
