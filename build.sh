@@ -20,6 +20,7 @@ swiftc -O -swift-version 5 -target arm64-apple-macos13.0 \
   Sources/SoundPanelView.swift \
   Sources/DockExposeMonitor.swift \
   Sources/SoundPanelController.swift \
+  Sources/StatusIconView.swift \
   Sources/SettingsView.swift \
   Sources/SettingsWindowController.swift \
   Sources/MenuPanel.swift \

@@ -15,8 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var permissionTimer: Timer?
     private var activationObserver: NSObjectProtocol?
 
-    private var cachedStatusImages: [Int: NSImage] = [:]
-    private var lastStatusIconKey = -1
+    private var statusIconView: StatusIconView?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -96,52 +95,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             button.imagePosition = .imageOnly
             button.setAccessibilityLabel("Unison 音量")
+            // NSStatusBarButton collapses to zero height without an image/title.
+            // Keep an empty 22×22 image as a size placeholder and draw the live
+            // animated icon in the subview below.
+            let placeholder = NSImage(size: NSSize(width: 22, height: 22))
+            placeholder.isTemplate = true
+            button.image = placeholder
+            let icon = StatusIconView(frame: NSRect(x: 0, y: 0, width: 22, height: 22))
+            icon.autoresizingMask = [.width, .height]
+            icon.onClick = { [weak self] in self?.panelController.toggle() }
+            icon.onRightClick = { [weak self] in self?.showContextMenu() }
+            button.addSubview(icon)
+            statusIconView = icon
         }
         statusItem = item
         refreshStatusItem()
     }
 
     private func refreshStatusItem() {
-        guard let button = statusItem?.button else { return }
+        guard statusItem?.button != nil else { return }
         let level = model.activeSliderValue
-        let iconKey: Int
-        if level <= 0.0001 {
-            iconKey = 0
-        } else if level < 0.4 {
-            iconKey = 1
-        } else if level < 0.7 {
-            iconKey = 2
+        // Same thresholds as ControlCenter's SpeakerVolumeImageView:
+        // < 0.001 slash; < 0.333 one wave; < 0.667 two waves; otherwise three.
+        let stage: Int
+        if level < 0.001 {
+            stage = 0
+        } else if level < 0.333 {
+            stage = 1
+        } else if level < 0.667 {
+            stage = 2
         } else {
-            iconKey = 3
+            stage = 3
         }
-
-        if lastStatusIconKey != iconKey {
-            let image: NSImage?
-            if iconKey == 0 {
-                image = NSImage(systemSymbolName: "speaker.slash.fill",
-                                variableValue: 0,
-                                accessibilityDescription: "声音")
-            } else {
-                let variable: Double
-                switch iconKey {
-                case 1: variable = 0.2
-                case 2: variable = 0.5
-                default: variable = 0.8
-                }
-                image = cachedStatusImages[iconKey] ?? {
-                    let created = NSImage(systemSymbolName: "speaker.wave.3.fill",
-                                          variableValue: CGFloat(variable),
-                                          accessibilityDescription: "声音")
-                    created?.isTemplate = true
-                    if let created { cachedStatusImages[iconKey] = created }
-                    return created
-                }()
-            }
-            image?.isTemplate = true
-            button.image = image
-            lastStatusIconKey = iconKey
-        }
-
+        statusIconView?.setStage(stage, animated: true)
     }
 
     @objc private func statusItemClicked(_ sender: Any?) {
