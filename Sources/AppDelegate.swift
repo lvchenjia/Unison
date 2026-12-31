@@ -95,9 +95,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             button.imagePosition = .imageOnly
             button.setAccessibilityLabel("Unison 音量")
-            button.image = nil
-            let icon = StatusIconView(frame: button.bounds)
+            // NSStatusBarButton collapses to zero height without an image/title.
+            // Keep an empty 22×22 image as a size placeholder and draw the live
+            // animated icon in the subview below.
+            let placeholder = NSImage(size: NSSize(width: 22, height: 22))
+            placeholder.isTemplate = true
+            button.image = placeholder
+            let icon = StatusIconView(frame: NSRect(x: 0, y: 0, width: 22, height: 22))
             icon.autoresizingMask = [.width, .height]
+            icon.onClick = { [weak self] in self?.panelController.toggle() }
+            icon.onRightClick = { [weak self] in self?.showContextMenu() }
             button.addSubview(icon)
             statusIconView = icon
         }

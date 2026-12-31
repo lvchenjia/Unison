@@ -17,32 +17,50 @@ final class StatusIconView: NSView {
     private var generation = 0
     private var tintedCache: [String: NSImage] = [:]
 
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    var onClick: (() -> Void)?
+    var onRightClick: (() -> Void)?
+
     override var acceptsFirstResponder: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) {
+            onRightClick?()
+        } else {
+            onClick?()
+        }
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        onRightClick?()
+    }
 
     private var isDark: Bool {
         effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
     }
 
     private func baseImage(for stage: Int) -> NSImage? {
+        let name: String
+        let variable: Double
         switch stage {
         case 0:
-            return NSImage(systemSymbolName: "speaker.slash.fill",
-                            variableValue: 0,
-                            accessibilityDescription: "声音")
+            name = "speaker.slash.fill"
+            variable = 0
         case 1:
-            return NSImage(systemSymbolName: "speaker.wave.3.fill",
-                            variableValue: 0.01,
-                            accessibilityDescription: "声音")
+            name = "speaker.wave.3.fill"
+            variable = 0.01
         case 2:
-            return NSImage(systemSymbolName: "speaker.wave.3.fill",
-                            variableValue: 0.34,
-                            accessibilityDescription: "声音")
+            name = "speaker.wave.3.fill"
+            variable = 0.34
         default:
-            return NSImage(systemSymbolName: "speaker.wave.3.fill",
-                            variableValue: 1.0,
-                            accessibilityDescription: "声音")
+            name = "speaker.wave.3.fill"
+            variable = 1.0
         }
+        let configuration = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+        return NSImage(systemSymbolName: name,
+                       variableValue: CGFloat(variable),
+                       accessibilityDescription: "声音")?
+            .withSymbolConfiguration(configuration)
     }
 
     private func tintedImage(for stage: Int) -> NSImage? {
