@@ -201,7 +201,10 @@ final class OutputDeviceRowView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let circleRect = CGRect(x: 7, y: (bounds.height - 26) / 2, width: 26, height: 26)
+        // Row frame is 288pt wide and centered at x=+5 in the panel: 9pt leading
+        // padding places the 26pt circle at x=+14, aligned with the title,
+        // sliders and "输出" heading (verified against the pre-AppKit panel).
+        let circleRect = CGRect(x: 9, y: (bounds.height - 26) / 2, width: 26, height: 26)
         let circle = NSBezierPath(ovalIn: circleRect)
         if isActive {
             NSColor.controlAccentColor.setFill()
@@ -226,7 +229,7 @@ final class OutputDeviceRowView: NSView {
             .foregroundColor: NSColor.labelColor,
             .paragraphStyle: paragraph,
         ]
-        let textRect = CGRect(x: 41, y: 0, width: max(bounds.width - 41 - 7, 0), height: bounds.height)
+        let textRect = CGRect(x: 43, y: 0, width: max(bounds.width - 43 - 7, 0), height: bounds.height)
         let textSize = (device.name as NSString).size(withAttributes: attributes)
         let drawRect = CGRect(x: textRect.minX,
                               y: (bounds.height - min(textSize.height, bounds.height)) / 2,
