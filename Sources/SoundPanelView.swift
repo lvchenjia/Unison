@@ -26,10 +26,10 @@ private final class HeadingTextField: ExactTextField {
     }
 }
 
-/// Footer button for "声音设置…". It keeps the text at the standard x=14
-/// leading position while giving the hover/click target a compact pill around
-/// the label (9pt horizontal and 4pt vertical padding), not only the glyph box
-/// and not a full row. The AX frame stays the text-only 80×16 button box.
+/// Footer full-width row for "声音设置…". The text stays at the standard
+/// x=14 leading position, while the hover/click strip spans the full row width
+/// with a slimmer 24pt height than the 32pt output-device rows. The AX frame
+/// stays the text-only button box.
 private final class TextButtonView: NSView {
     static let horizontalInset: CGFloat = 9
     static let verticalInset: CGFloat = 4
@@ -47,9 +47,7 @@ private final class TextButtonView: NSView {
         self.action = action
         self.attributes = [.font: font, .foregroundColor: NSColor.labelColor]
         self.textSize = (title as NSString).size(withAttributes: attributes)
-        let width = ceil(textSize.width) + Self.horizontalInset * 2
-        let height = Self.contentHeight + Self.verticalInset * 2
-        super.init(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        super.init(frame: NSRect(x: 0, y: 0, width: 288, height: Self.contentHeight + Self.verticalInset * 2))
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(title)
@@ -486,8 +484,10 @@ final class SoundPanelView: NSView {
         let button = TextButtonView(title: "声音设置…", font: NSFont.systemFont(ofSize: 13)) { [weak self] in
             self?.model.openSystemSoundSettings()
         }
-        button.frame.origin = NSPoint(x: layout.settingsButtonFrame.minX - TextButtonView.horizontalInset,
-                                      y: layout.settingsButtonFrame.minY - TextButtonView.verticalInset)
+        button.frame = NSRect(x: 5,
+                              y: layout.settingsButtonFrame.minY - TextButtonView.verticalInset,
+                              width: layout.width - 10,
+                              height: TextButtonView.contentHeight + TextButtonView.verticalInset * 2)
         addSubview(button)
         settingsButton = button
 
