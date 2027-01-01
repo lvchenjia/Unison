@@ -186,9 +186,8 @@ final class HUDGaugeView: NSView {
     }
 
     private var contentColor: NSColor {
-        isDark
-            ? NSColor(srgbRed: 0.91, green: 0.905, blue: 0.91, alpha: 1)
-            : NSColor(srgbRed: 70.0 / 255.0, green: 66.0 / 255.0, blue: 67.0 / 255.0, alpha: 1)
+        // Fully opaque monochrome glyph and level bar: no per-icon opacity.
+        isDark ? .white : .black
     }
 
     // MARK: Drawing

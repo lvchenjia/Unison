@@ -26,11 +26,14 @@ private final class HeadingTextField: ExactTextField {
     }
 }
 
-/// Plain text button without hover highlight. Used for "声音设置…".
+/// Text button used for "声音设置…", with the same rounded hover highlight as
+/// the output-device rows.
 private final class TextButtonView: NSView {
     var action: (() -> Void)?
     private let title: String
     private let attributes: [NSAttributedString.Key: Any]
+    private var isHovered = false
+    private var trackingArea: NSTrackingArea?
 
     init(title: String, font: NSFont, action: (() -> Void)?) {
         self.title = title
@@ -41,6 +44,11 @@ private final class TextButtonView: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(title)
+        wantsLayer = true
+        layer?.cornerRadius = 4.5
+        layer?.cornerCurve = .continuous
+        layer?.masksToBounds = true
+        layer?.backgroundColor = NSColor.clear.cgColor
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -48,6 +56,45 @@ private final class TextButtonView: NSView {
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var acceptsFirstResponder: Bool { false }
+
+    private func updateHoverColor(animated: Bool) {
+        let color: NSColor = isHovered ? NSColor.labelColor.withAlphaComponent(0.13) : .clear
+        CATransaction.begin()
+        if animated {
+            CATransaction.setAnimationDuration(0.1)
+            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        } else {
+            CATransaction.setDisableActions(true)
+        }
+        layer?.backgroundColor = color.cgColor
+        CATransaction.commit()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateHoverColor(animated: false)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea { removeTrackingArea(trackingArea) }
+        let area = NSTrackingArea(rect: bounds,
+                                  options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                  owner: self,
+                                  userInfo: nil)
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        updateHoverColor(animated: true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        updateHoverColor(animated: true)
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         let size = (title as NSString).size(withAttributes: attributes)
