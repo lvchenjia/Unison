@@ -8,6 +8,10 @@ import AppKit
 /// Stage changes cross-fade linearly (0.20s fade-in; old icon fades out after
 /// a 0.10s delay), matching the asymmetric opacity transition used by the
 /// system view.
+private final class StageImageView: NSImageView {
+    var stage = 0
+}
+
 final class StatusIconView: NSView {
     private static let fadeDuration: TimeInterval = 0.20
     private static let removalDelay: TimeInterval = 0.10
@@ -16,6 +20,7 @@ final class StatusIconView: NSView {
     private var currentImageView: NSImageView?
     private var generation = 0
     private var tintedCache: [String: NSImage] = [:]
+    private var renderedIsDark: Bool?
 
     var onClick: (() -> Void)?
     var onRightClick: (() -> Void)?
@@ -80,7 +85,8 @@ final class StatusIconView: NSView {
 
     private func makeImageView(stage: Int) -> NSImageView? {
         guard let image = tintedImage(for: stage) else { return nil }
-        let imageView = NSImageView(frame: bounds)
+        let imageView = StageImageView(frame: bounds)
+        imageView.stage = stage
         imageView.autoresizingMask = [.width, .height]
         imageView.image = image
         imageView.imageScaling = .scaleNone
@@ -135,12 +141,15 @@ final class StatusIconView: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        tintedCache.removeAll()
-        guard let stage = currentStage else { return }
-        generation &+= 1
-        for view in subviews { view.removeFromSuperview() }
-        let imageView = makeImageView(stage: stage)
-        currentImageView = imageView
-        if let imageView { addSubview(imageView) }
+        // NSStatusItem cycles appearances on its replicants while updating the
+        // status-bar window. Do not add/remove subviews here: changing the view
+        // hierarchy invalidates the status bar again and creates an endless
+        // _updateReplicants loop. Just retint the existing image views in place.
+        let dark = isDark
+        guard renderedIsDark != dark else { return }
+        renderedIsDark = dark
+        for case let imageView as StageImageView in subviews {
+            imageView.image = tintedImage(for: imageView.stage)
+        }
     }
 }
