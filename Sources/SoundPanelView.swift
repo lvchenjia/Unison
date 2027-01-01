@@ -26,12 +26,15 @@ private final class HeadingTextField: ExactTextField {
     }
 }
 
-/// Text button used for "声音设置…", with the same rounded hover highlight as
-/// the output-device rows.
+/// Footer action row for "声音设置…". The whole row is the hover/click target
+/// (matching output-device rows), while the AX frame remains the text-only
+/// 80×16 button reported by Control Center.
 private final class TextButtonView: NSView {
     var action: (() -> Void)?
     private let title: String
     private let attributes: [NSAttributedString.Key: Any]
+    private let textSize: NSSize
+    private let textInset: CGFloat = 9
     private var isHovered = false
     private var trackingArea: NSTrackingArea?
 
@@ -39,8 +42,8 @@ private final class TextButtonView: NSView {
         self.title = title
         self.action = action
         self.attributes = [.font: font, .foregroundColor: NSColor.labelColor]
-        let size = (title as NSString).size(withAttributes: attributes)
-        super.init(frame: NSRect(x: 0, y: 0, width: ceil(size.width), height: 16))
+        self.textSize = (title as NSString).size(withAttributes: attributes)
+        super.init(frame: NSRect(x: 0, y: 0, width: 288, height: 32))
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(title)
@@ -97,9 +100,13 @@ private final class TextButtonView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let size = (title as NSString).size(withAttributes: attributes)
-        (title as NSString).draw(at: NSPoint(x: 0, y: (bounds.height - size.height) / 2),
+        (title as NSString).draw(at: NSPoint(x: textInset, y: (bounds.height - textSize.height) / 2),
                                  withAttributes: attributes)
+    }
+
+    private var textRect: NSRect {
+        NSRect(x: textInset, y: (bounds.height - textSize.height) / 2,
+               width: ceil(textSize.width), height: 16)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -117,6 +124,10 @@ private final class TextButtonView: NSView {
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
     override func accessibilityLabel() -> String? { title }
+    override func accessibilityFrame() -> NSRect {
+        guard let window else { return super.accessibilityFrame() }
+        return window.convertToScreen(convert(textRect, to: nil))
+    }
     override func accessibilityPerformPress() -> Bool {
         action?()
         return true
@@ -467,8 +478,8 @@ final class SoundPanelView: NSView {
         let button = TextButtonView(title: "声音设置…", font: NSFont.systemFont(ofSize: 13)) { [weak self] in
             self?.model.openSystemSoundSettings()
         }
-        button.frame = NSRect(x: 14, y: layout.settingsButtonFrame.minY,
-                              width: ceil(button.frame.width), height: 16)
+        button.frame = NSRect(x: 5, y: layout.settingsButtonFrame.minY - 8,
+                              width: layout.width - 10, height: 32)
         addSubview(button)
         settingsButton = button
 
