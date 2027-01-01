@@ -26,15 +26,19 @@ private final class HeadingTextField: ExactTextField {
     }
 }
 
-/// Footer action row for "声音设置…". The whole row is the hover/click target
-/// (matching output-device rows), while the AX frame remains the text-only
-/// 80×16 button reported by Control Center.
+/// Footer button for "声音设置…". It keeps the text at the standard x=14
+/// leading position while giving the hover/click target a compact pill around
+/// the label (9pt horizontal and 4pt vertical padding), not only the glyph box
+/// and not a full row. The AX frame stays the text-only 80×16 button box.
 private final class TextButtonView: NSView {
+    static let horizontalInset: CGFloat = 9
+    static let verticalInset: CGFloat = 4
+    static let contentHeight: CGFloat = 16
+
     var action: (() -> Void)?
     private let title: String
     private let attributes: [NSAttributedString.Key: Any]
     private let textSize: NSSize
-    private let textInset: CGFloat = 9
     private var isHovered = false
     private var trackingArea: NSTrackingArea?
 
@@ -43,7 +47,9 @@ private final class TextButtonView: NSView {
         self.action = action
         self.attributes = [.font: font, .foregroundColor: NSColor.labelColor]
         self.textSize = (title as NSString).size(withAttributes: attributes)
-        super.init(frame: NSRect(x: 0, y: 0, width: 288, height: 32))
+        let width = ceil(textSize.width) + Self.horizontalInset * 2
+        let height = Self.contentHeight + Self.verticalInset * 2
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: height))
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(title)
@@ -100,13 +106,15 @@ private final class TextButtonView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        (title as NSString).draw(at: NSPoint(x: textInset, y: (bounds.height - textSize.height) / 2),
-                                 withAttributes: attributes)
+        let x = Self.horizontalInset
+        let y = Self.verticalInset + (Self.contentHeight - textSize.height) / 2
+        (title as NSString).draw(at: NSPoint(x: x, y: y), withAttributes: attributes)
     }
 
     private var textRect: NSRect {
-        NSRect(x: textInset, y: (bounds.height - textSize.height) / 2,
-               width: ceil(textSize.width), height: 16)
+        let y = Self.verticalInset + (Self.contentHeight - textSize.height) / 2
+        return NSRect(x: Self.horizontalInset, y: y,
+                      width: ceil(textSize.width), height: Self.contentHeight)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -478,8 +486,8 @@ final class SoundPanelView: NSView {
         let button = TextButtonView(title: "声音设置…", font: NSFont.systemFont(ofSize: 13)) { [weak self] in
             self?.model.openSystemSoundSettings()
         }
-        button.frame = NSRect(x: 5, y: layout.settingsButtonFrame.minY - 8,
-                              width: layout.width - 10, height: 32)
+        button.frame.origin = NSPoint(x: layout.settingsButtonFrame.minX - TextButtonView.horizontalInset,
+                                      y: layout.settingsButtonFrame.minY - TextButtonView.verticalInset)
         addSubview(button)
         settingsButton = button
 
